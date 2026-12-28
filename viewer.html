@@ -1,0 +1,57 @@
+﻿<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#070b0d">
+<title>Local POV</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#070b0d;color:#f1f7f6;font:16px -apple-system,system-ui,sans-serif}
+main,section{position:fixed;inset:0;display:grid;place-items:center;overflow:hidden}
+form{width:min(340px,87vw);padding:12px}small{color:#75f2c1;font-weight:700;letter-spacing:.14em}
+h1{margin:14px 0 8px;letter-spacing:-.04em;font-size:34px}p{margin:0 0 22px;color:#afbdc2;line-height:1.45}
+button,input{font:inherit;border-radius:14px;border:0;width:100%;padding:15px}input{background:#162025;color:white;text-align:center;font-size:24px;letter-spacing:.2em;border:1px solid #445257}
+button{margin-top:12px;background:#76f1be;color:#071712;font-weight:650}#error{color:#ffb38a;margin-top:10px}
+img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;margin:auto}
+nav{position:absolute;bottom:max(14px,env(safe-area-inset-bottom));display:flex;gap:8px}nav button,output{background:#202b30e6;color:#fff;width:auto;padding:12px 16px;border-radius:22px}
+output{position:absolute;top:max(14px,env(safe-area-inset-top));font-size:14px}
+[hidden]{display:none!important}
+</style></head>
+<body>
+<main><form><small>LOCAL POV &nbsp; / &nbsp; WI-FI</small><h1>Connect glasses</h1>
+<p>Enter the 8-digit PIN on the glasses. Use a trusted Wi-Fi network. This local video link is unencrypted.</p>
+<input aria-label="Glasses PIN" inputmode="numeric" autocomplete="off" required maxlength="8" pattern="[0-9]{8}" placeholder="00000000">
+<button>View camera</button><div id="error" role="alert"></div></form></main>
+<section hidden><img alt=""><output>Connecting...</output><nav><button id="rotate">Rotate</button><button id="fit">Fill</button><button id="end">Disconnect</button></nav></section>
+<script>
+const $=s=>document.querySelector(s),img=$('img'),nav=$('nav'),panel=$('section'),statusBox=$('output')
+let angle=0,key='',active=0,url,timer
+function controls(){nav.hidden=false;clearTimeout(timer);timer=setTimeout(()=>nav.hidden=true,3500)}
+panel.onclick=controls
+$('#rotate').onclick=()=>{angle=(angle+90)%360;img.style.transform='rotate('+angle+'deg)';resize()}
+function resize(){const turn=angle%180;img.style.width=(turn?innerHeight:innerWidth)+'px';img.style.height=(turn?innerWidth:innerHeight)+'px'}
+window.addEventListener('resize',resize)
+$('#fit').onclick=e=>{const fill=img.style.objectFit!=='cover';img.style.objectFit=fill?'cover':'contain';e.target.textContent=fill?'Fit':'Fill'}
+function end(msg=''){active++;key='';panel.hidden=true;$('main').hidden=false;$('#error').textContent=msg;img.removeAttribute('src');if(url)URL.revokeObjectURL(url);url=null}
+$('#end').onclick=()=>end()
+window.addEventListener('pagehide',()=>end())
+async function poll(session){
+ let delay=80,controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),3500)
+ try{
+  const r=await fetch('/frame/'+key,{method:'POST',signal:controller.signal,cache:'no-store',referrerPolicy:'no-referrer'})
+  if(active!==session)return
+  if(r.status===403)return end('Check the PIN on the glasses and try again.')
+  if(r.status===429)return end('Too many attempts. Reopen Local POV on the glasses.')
+  if(r.status!==200)throw Error()
+  const blob=await r.blob()
+  if(active!==session)return
+  const old=url;url=URL.createObjectURL(blob);img.src=url;if(old)URL.revokeObjectURL(old)
+  statusBox.hidden=true
+ }catch(e){
+  if(active!==session)return
+  statusBox.hidden=false;statusBox.textContent='Waiting for glasses...';delay=600
+  img.removeAttribute('src')
+ }finally{clearTimeout(timeout)}
+ if(active===session)setTimeout(()=>{if(active===session)poll(session)},delay)
+}
+$('form').onsubmit=e=>{e.preventDefault();key=$('input').value;$('input').value='';$('input').blur();$('main').hidden=true;panel.hidden=false;statusBox.hidden=false;statusBox.textContent='Connecting...';controls();resize();poll(++active)}
+</script></body></html>
